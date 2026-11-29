@@ -141,6 +141,22 @@ function lockDown(contents) {
   contents.on('will-navigate', (e) => e.preventDefault());
 }
 
+// Window backgrounds behind the pages, matching styles.css and tabs.css, so a window
+// doesn't flash dark before its content paints when the system theme is light.
+const themeColors = () => (nativeTheme.shouldUseDarkColors
+  ? { page: '#1b1c1f', strip: '#141518' }
+  : { page: '#f3f3f5', strip: '#e4e4e8' });
+// Fires when the system switches between light and dark, or the setting changes.
+nativeTheme.on('updated', () => {
+  const c = themeColors();
+  for (const w of windows) {
+    if (w.win.isDestroyed()) continue;
+    w.win.setBackgroundColor(c.page);
+    w.strip.setBackgroundColor(c.strip);
+    for (const t of w.tabs) t.view.setBackgroundColor(c.page);
+  }
+});
+
 class DocWindow {
   constructor({ x, y } = {}) {
     this.tabs = [];
@@ -153,11 +169,11 @@ class DocWindow {
       minWidth: 960,
       minHeight: 600,
       title: APP_NAME,
-      backgroundColor: '#1b1c1f',
+      backgroundColor: themeColors().page,
       ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : {}),
     });
     this.strip = new WebContentsView({ webPreferences: webPreferences('tabs-preload.js') });
-    this.strip.setBackgroundColor('#141518');
+    this.strip.setBackgroundColor(themeColors().strip);
     lockDown(this.strip.webContents);
     this.strip.webContents.loadURL(`app://bundle/src/tabs.html?platform=${process.platform}`);
     this.strip.webContents.once('did-finish-load', () => this.updateStrip());
@@ -190,7 +206,7 @@ class DocWindow {
 
   addTab({ filePath = null, restore = null } = {}) {
     const view = new WebContentsView({ webPreferences: webPreferences('preload.js') });
-    view.setBackgroundColor('#1b1c1f');
+    view.setBackgroundColor(themeColors().page);
     const tab = { id: nextTabId++, view, owner: this, doc: { dirty: false, title: null, hasDocument: false, filePath: null } };
     lockDown(view.webContents);
     view.webContents.once('did-finish-load', () => {

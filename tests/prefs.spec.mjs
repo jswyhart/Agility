@@ -37,3 +37,16 @@ test('settings change the author, theme and defaults, and are remembered', async
   expect(saved).toMatchObject({ authorName: 'Dana Reviewer', theme: 'dark', fontSize: 18, colors: { highlight: '#00ff88' } });
   await ctx.close();
 });
+
+test('a new profile follows the system theme, and window backgrounds follow the theme', async () => {
+  const ctx = await launch({ files: [fixture('sample.pdf')] });
+  expect(await ctx.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('system');
+  expect(await ctx.page.evaluate(() => window.api.prefs().then((p) => p.theme))).toBe('system');
+  // (Pages under test always report a light scheme: Playwright emulates one.)
+  const background = () => ctx.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].getBackgroundColor().toLowerCase());
+  for (const [theme, color] of [['light', '#f3f3f5'], ['dark', '#1b1c1f']]) {
+    await ctx.app.evaluate(({ nativeTheme }, t) => (nativeTheme.themeSource = t), theme);
+    await expect.poll(background).toBe(color);
+  }
+  await ctx.close();
+});
