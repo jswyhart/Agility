@@ -9,6 +9,7 @@
   "scripts": {
     "start": "electron .",
     "icon": "node scripts/make-icon.js",
+    "screenshots": "node scripts/store-screenshots.mjs",
     "dist": "electron-builder",
     "dist:mac": "electron-builder --mac",
     "dist:win": "electron-builder --win",
