@@ -127,7 +127,7 @@ test('Ctrl-click selects several pages, and page commands apply to all of them',
   const rotations = () => page.evaluate(() => window.agility.state.pages.map((p) => p.rotate));
   const before = await rotations();
   await page.click('.thumb >> nth=0');
-  await page.click('.thumb >> nth=1', { modifiers: ['Control'] });
+  await page.click('.thumb >> nth=1', { modifiers: ['ControlOrMeta'] });
   await expect(page.locator('#page-sel-count')).toHaveText('2');
   await expect(page.locator('.thumb.selected')).toHaveCount(2);
   await page.click('[data-action="rotate-cw"]');

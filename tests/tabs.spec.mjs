@@ -40,6 +40,12 @@ test('closing the last document leaves a start page, and closing that closes the
   await loadedTitles(ctx, ['sample.pdf']);
   await menu(ctx.app, 'Close Tab');
   await loadedTitles(ctx, ['New Tab']);
+  // Closing the last window quits the app, except on macOS, where it stays running.
+  if (process.platform === 'darwin') {
+    await strip.locator('.tab .close').click();
+    await expect.poll(() => ctx.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().length)).toBe(0);
+    return ctx.close();
+  }
   const closed = ctx.app.waitForEvent('close');
   await strip.locator('.tab .close').click();
   await closed;

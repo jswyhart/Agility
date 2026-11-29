@@ -59,8 +59,23 @@ export async function docTab(app, n = 0, { loaded = true } = {}) {
     if (!tab) return false;
     return tab.evaluate((wantDoc) => !!window.agility && (!wantDoc || !!window.agility.state.pdf), loaded).catch(() => false);
   }, { timeout: 20000 }).toBe(true);
+  await fixViewport(tab);
   if (loaded) await settle(tab);
   return tab;
+}
+
+// Give every document tab the same viewport, whatever the display. On a small
+// screen (CI runners) the window is clamped to it, and presses lower on the page
+// would otherwise land outside the window.
+const VIEWPORT = { width: 1424, height: 847 };
+const sized = new WeakSet();
+async function fixViewport(tab) {
+  if (sized.has(tab)) return;
+  sized.add(tab);
+  const cdp = await tab.context().newCDPSession(tab);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { ...VIEWPORT, deviceScaleFactor: 0, mobile: false });
+  await tab.waitForFunction((w) => innerWidth === w, VIEWPORT.width);
+  await tab.waitForTimeout(250); // the app refits the zoom shortly after a resize
 }
 
 export const tabStrip = (app) => app.context().pages().find((p) => p.url().includes('tabs.html'));
