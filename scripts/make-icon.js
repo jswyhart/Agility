@@ -14,44 +14,85 @@ const inRoundRect = (x, y, x0, y0, x1, y1, r) => {
   return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 };
 // The artwork: a running figure carrying a document, on a dark rounded tile.
-// Outlines are polygons in the 1024-unit design space (the same ones as src/logo.svg).
-const TILE = [35, 42, 57];
-const FIGURE = [211, 192, 167];
-const PAGE = [247, 83, 83];
-const HEAD = [517, 230, 59, 68]; // ellipse: cx, cy, rx, ry
-const BODY = [
-  [[450, 317], [564, 317], [584, 322], [607, 339], [671, 423], [763, 393], [763, 447], [668, 482], [654, 482], [645, 479], [595, 423], [581, 412], [561, 554], [709, 626], [719, 635], [724, 646], [724, 730], [719, 742], [600, 862], [583, 840], [563, 808], [651, 707], [651, 677], [535, 641], [529, 643], [493, 743], [338, 857], [328, 862], [261, 828], [418, 707], [444, 597], [503, 568], [507, 558], [532, 481], [480, 380], [394, 422], [419, 548], [365, 547], [332, 415], [332, 400], [338, 388], [422, 325]],
-];
-const SHEET = [
-  [[477, 380], [484, 386], [532, 481], [505, 563], [503, 568], [350, 643], [271, 489], [271, 485], [336, 451], [342, 451], [344, 464], [291, 489], [290, 494], [356, 625], [489, 559], [491, 555], [474, 524], [472, 510], [477, 503], [515, 485], [515, 481], [475, 400], [469, 399], [400, 435], [396, 435], [394, 426], [396, 420]],
-];
+// The shapes are those of src/logo.svg, in its 512-unit space; ART places them
+// on the 1024-unit tile.
+const TILE = [0x11, 0x18, 0x27];
+const FIGURE = [0xc9, 0xb7, 0x9c];
+const INK = [0xf0, 0x44, 0x38];
+const ART = { scale: 1.64, offset: 92 };
+const HEAD = [256, 96, 34, 39]; // ellipse: cx, cy, rx, ry
+const BODY = 'M216,148 L276,148 Q294,148 306,162 L348,214 L406,192 L406,224 L348,246 Q334,251 324,240 L296,204 L284,284 L370,326 Q382,332 382,346 L382,374 Q382,386 373,395 L304,462 L284,432 L338,376 L338,354 L266,330 L244,394 Q240,404 231,411 L150,464 L110,444 L202,374 L218,302 L224,194 Z';
+const ARM = 'M238,148 L216,148 Q204,148 194,156 L154,188 Q142,197 146,212 L166,284 L198,284 L184,200 L236,174 Z';
+// The sheet of paper is drawn in its own frame: moved to SHEET.at and turned by SHEET.turn.
+const SHEET = { at: [196, 250], turn: -26, outline: [[-60, -48], [60, -48], [60, 14], [28, 48], [-60, 48]], stroke: 11 };
+const FOLD = 'M60,14 L32,14 Q26,14 26,20 L26,48 Z';
 
-// Even-odd point-in-polygon over a set of closed loops, after a bounding-box check.
-function shape(loops) {
-  const xs = loops.flat().map((p) => p[0]);
-  const ys = loops.flat().map((p) => p[1]);
+// An SVG path of M, L, Q and Z commands as one polygon, curves flattened.
+function polygon(d) {
+  const t = d.match(/[MLQZ]|-?\d+(?:\.\d+)?/g);
+  const pts = [];
+  for (let i = 0; i < t.length;) {
+    const cmd = t[i++];
+    if (cmd === 'M' || cmd === 'L') pts.push([+t[i++], +t[i++]]);
+    else if (cmd === 'Q') {
+      const [x0, y0] = pts[pts.length - 1];
+      const [cx, cy, x1, y1] = [+t[i++], +t[i++], +t[i++], +t[i++]];
+      for (let k = 1; k <= 12; k++) {
+        const u = k / 12;
+        pts.push([(1 - u) ** 2 * x0 + 2 * u * (1 - u) * cx + u * u * x1, (1 - u) ** 2 * y0 + 2 * u * (1 - u) * cy + u * u * y1]);
+      }
+    }
+  }
+  return pts;
+}
+function inPolygon(pts) {
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
   const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   return (x, y) => {
     if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) return false;
     let inside = false;
-    for (const loop of loops) {
-      for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
-        const [xi, yi] = loop[i];
-        const [xj, yj] = loop[j];
-        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-      }
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i];
+      const [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
     }
     return inside;
   };
 }
-const inBody = shape(BODY);
-const inSheet = shape(SHEET);
+const inBody = inPolygon(polygon(BODY));
+const inArm = inPolygon(polygon(ARM));
+const inFold = inPolygon(polygon(FOLD));
 const inHead = (x, y) => ((x - HEAD[0]) / HEAD[2]) ** 2 + ((y - HEAD[1]) / HEAD[3]) ** 2 <= 1;
+// How far outside the sheet's outline a point is (negative inside). The outline is
+// convex and runs clockwise, so this is the largest distance past any edge, which
+// also gives the mitred corners of its stroke.
+function sheetDistance(x, y) {
+  let far = -Infinity;
+  const o = SHEET.outline;
+  for (let i = 0; i < o.length; i++) {
+    const [ax, ay] = o[i];
+    const [bx, by] = o[(i + 1) % o.length];
+    const len = Math.hypot(bx - ax, by - ay);
+    far = Math.max(far, ((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / len);
+  }
+  return far;
+}
+const turn = (-SHEET.turn * Math.PI) / 180;
 
-function sample(x, y) {
-  if (!inRoundRect(x, y, 64, 64, 960, 960, 200)) return null;
+function sample(X, Y) {
+  if (!inRoundRect(X, Y, 64, 64, 960, 960, 200)) return null;
+  const x = (X - ART.offset) / ART.scale;
+  const y = (Y - ART.offset) / ART.scale;
+  if (inArm(x, y)) return FIGURE; // the near arm is in front of the sheet
+  const dx = x - SHEET.at[0];
+  const dy = y - SHEET.at[1];
+  const sx = dx * Math.cos(turn) - dy * Math.sin(turn);
+  const sy = dx * Math.sin(turn) + dy * Math.cos(turn);
+  const d = sheetDistance(sx, sy);
+  if (Math.abs(d) <= SHEET.stroke / 2 || inFold(sx, sy)) return INK;
+  if (d < 0) return TILE; // the sheet is in front of the body
   if (inHead(x, y) || inBody(x, y)) return FIGURE;
-  if (inSheet(x, y)) return PAGE;
   return TILE;
 }
 

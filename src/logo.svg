@@ -1,10 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- A running figure carrying a document. Dark by default; light when the app is.
+       scripts/make-icon.js draws the same shapes for the app icon. -->
   <style>
-    .tile { fill: #232a39; } .figure { fill: #d3c0a7; } .page { fill: #f75353; }
-    @media (prefers-color-scheme: light) { .tile { fill: #e2e2e2; } .figure { fill: #bda883; } .page { fill: #e8393b; } }
+    .tile, .sheet { fill: #111827; } .figure { fill: #C9B79C; } .ink { fill: #F04438; } .sheet { stroke: #F04438; }
+    @media (prefers-color-scheme: light) {
+      .tile, .sheet { fill: #FFFFFF; } .figure { fill: #A89578; } .ink { fill: #D92D20; } .sheet { stroke: #D92D20; }
+    }
   </style>
   <rect class="tile" x="64" y="64" width="896" height="896" rx="200"/>
-  <path class="page" fill-rule="evenodd" d="M477 380L484 386L532 481L505 563L503 568L350 643L271 489L271 485L336 451L342 451L344 464L291 489L290 494L356 625L489 559L491 555L474 524L472 510L477 503L515 485L515 481L475 400L469 399L400 435L396 435L394 426L396 420Z"/>
-  <ellipse class="figure" cx="517" cy="230" rx="59" ry="68"/>
-  <path class="figure" fill-rule="evenodd" d="M450 317L564 317L584 322L607 339L671 423L763 393L763 447L668 482L654 482L645 479L595 423L581 412L561 554L709 626L719 635L724 646L724 730L719 742L600 862L583 840L563 808L651 707L651 677L535 641L529 643L493 743L338 857L328 862L261 828L418 707L444 597L503 568L507 558L532 481L480 380L394 422L419 548L365 547L332 415L332 400L338 388L422 325Z"/>
+  <g transform="translate(92 92) scale(1.64)">
+    <ellipse class="figure" cx="256" cy="96" rx="34" ry="39"/>
+    <path class="figure" d="M216,148 L276,148 Q294,148 306,162 L348,214 L406,192 L406,224 L348,246 Q334,251 324,240 L296,204 L284,284 L370,326 Q382,332 382,346 L382,374 Q382,386 373,395 L304,462 L284,432 L338,376 L338,354 L266,330 L244,394 Q240,404 231,411 L150,464 L110,444 L202,374 L218,302 L224,194 Z"/>
+    <g transform="translate(196 250) rotate(-26)">
+      <path class="sheet" d="M-60,-48 L60,-48 L60,14 L28,48 L-60,48 Z" stroke-width="11" stroke-linejoin="miter"/>
+      <path class="ink" d="M60,14 L32,14 Q26,14 26,20 L26,48 Z"/>
+    </g>
+    <path class="figure" d="M238,148 L216,148 Q204,148 194,156 L154,188 Q142,197 146,212 L166,284 L198,284 L184,200 L236,174 Z"/>
+  </g>
 </svg>
