@@ -13,21 +13,46 @@ const inRoundRect = (x, y, x0, y0, x1, y1, r) => {
   const cy = Math.min(Math.max(y, y0 + r), y1 - r);
   return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
 };
-// Page with a folded top-right corner.
-const inPage = (x, y) => x >= 320 && x <= 736 && y >= 190 && y <= 834 && !(x > 736 - 150 + (y - 190) && y < 340);
-const inFold = (x, y) => x >= 586 && y <= 340 && x - 586 <= y - 190 && x <= 736 && y >= 190;
-const inLine = (x, y, x0, x1, yc) => y >= yc - 18 && y <= yc + 18 && x >= x0 - 18 && x <= x1 + 18 &&
-  (x >= x0 && x <= x1 || (x - (x < x0 ? x0 : x1)) ** 2 + (y - yc) ** 2 <= 324);
+// The artwork: a running figure carrying a document, on a dark rounded tile.
+// Outlines are polygons in the 1024-unit design space (the same ones as src/logo.svg).
+const TILE = [35, 42, 57];
+const FIGURE = [211, 192, 167];
+const PAGE = [247, 83, 83];
+const HEAD = [517, 230, 59, 68]; // ellipse: cx, cy, rx, ry
+const BODY = [
+  [[450, 317], [564, 317], [584, 322], [607, 339], [671, 423], [763, 393], [763, 447], [668, 482], [654, 482], [645, 479], [595, 423], [581, 412], [561, 554], [709, 626], [719, 635], [724, 646], [724, 730], [719, 742], [600, 862], [583, 840], [563, 808], [651, 707], [651, 677], [535, 641], [529, 643], [493, 743], [338, 857], [328, 862], [261, 828], [418, 707], [444, 597], [503, 568], [507, 558], [532, 481], [480, 380], [394, 422], [419, 548], [365, 547], [332, 415], [332, 400], [338, 388], [422, 325]],
+];
+const SHEET = [
+  [[477, 380], [484, 386], [532, 481], [505, 563], [503, 568], [350, 643], [271, 489], [271, 485], [336, 451], [342, 451], [344, 464], [291, 489], [290, 494], [356, 625], [489, 559], [491, 555], [474, 524], [472, 510], [477, 503], [515, 485], [515, 481], [475, 400], [469, 399], [400, 435], [396, 435], [394, 426], [396, 420]],
+];
+
+// Even-odd point-in-polygon over a set of closed loops, after a bounding-box check.
+function shape(loops) {
+  const xs = loops.flat().map((p) => p[0]);
+  const ys = loops.flat().map((p) => p[1]);
+  const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  return (x, y) => {
+    if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) return false;
+    let inside = false;
+    for (const loop of loops) {
+      for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+        const [xi, yi] = loop[i];
+        const [xj, yj] = loop[j];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+    }
+    return inside;
+  };
+}
+const inBody = shape(BODY);
+const inSheet = shape(SHEET);
+const inHead = (x, y) => ((x - HEAD[0]) / HEAD[2]) ** 2 + ((y - HEAD[1]) / HEAD[3]) ** 2 <= 1;
 
 function sample(x, y) {
   if (!inRoundRect(x, y, 64, 64, 960, 960, 200)) return null;
-  if (inFold(x, y)) return [243, 197, 199];
-  if (inPage(x, y)) {
-    if (inLine(x, y, 410, 646, 470) || inLine(x, y, 410, 646, 570) || inLine(x, y, 410, 560, 670)) return [210, 58, 64];
-    return [255, 255, 255];
-  }
-  const t = (x + y) / (2 * N);
-  return [242 - t * 58, 85 - t * 47, 90 - t * 46];
+  if (inHead(x, y) || inBody(x, y)) return FIGURE;
+  if (inSheet(x, y)) return PAGE;
+  return TILE;
 }
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
