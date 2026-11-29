@@ -200,34 +200,133 @@ const state = {
 // ---- Small UI helpers ------------------------------------------------------
 
 let toastTimer;
-function toast(msg, { error = false, ms = 2600 } = {}) {
+function toast(msg, { error = false, ms } = {}) {
   const el = $('#toast');
   el.textContent = msg;
   el.classList.toggle('error', error);
   el.classList.add('show');
   clearTimeout(toastTimer);
+  // Errors and longer messages stay up long enough to read; a click dismisses.
+  ms ??= Math.max(error ? 6000 : 2600, Math.min(9000, String(msg).length * 60));
   toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
+$('#toast').addEventListener('click', (e) => {
+  clearTimeout(toastTimer);
+  e.currentTarget.classList.remove('show');
+});
 
 function modal(build) {
   return new Promise((resolve) => {
     const back = $('#modal');
     const box = div('modal');
+    const opener = document.activeElement;
+    const focusable = () => [...box.querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => !el.disabled && el.offsetParent !== null);
     const onKey = (e) => {
       if (e.key === 'Escape') close(null);
+      // Tab cycles within the dialog instead of escaping to the toolbar behind it.
+      if (e.key === 'Tab') {
+        const els = focusable();
+        if (!els.length) return;
+        const first = els[0];
+        const last = els[els.length - 1];
+        const at = document.activeElement;
+        const to = !box.contains(at) ? first : e.shiftKey && at === first ? last : !e.shiftKey && at === last ? first : null;
+        if (to) {
+          e.preventDefault();
+          to.focus();
+        }
+      }
     };
+    let closed = false;
     const close = (value) => {
+      if (closed) return;
+      closed = true;
       back.hidden = true;
       back.replaceChildren();
       document.removeEventListener('keydown', onKey, true);
+      // Hand the focus back, unless another dialog has already opened.
+      setTimeout(() => {
+        if (back.hidden && opener?.isConnected && opener !== document.body && document.activeElement === document.body) {
+          opener.focus({ preventScroll: true });
+        }
+      });
       resolve(value);
     };
     document.addEventListener('keydown', onKey, true);
     back.replaceChildren(box);
     back.hidden = false;
+    hideTooltip();
     build(box, close);
+    const title = box.querySelector('h2');
+    if (title) back.setAttribute('aria-label', title.textContent);
+    // Unless the dialog put the focus somewhere itself, start in its first field,
+    // or on its main button so Enter confirms.
+    setTimeout(() => {
+      if (closed || box.contains(document.activeElement)) return;
+      const field = box.querySelector('input[type="text"], input[type="password"], input[type="number"], textarea');
+      const target = (field && !field.disabled && field.offsetParent !== null ? field : null)
+        || box.querySelector('.actions .primary:not(:disabled)') || focusable()[0];
+      target?.focus({ preventScroll: true });
+    });
   });
 }
+
+// ---- Tooltips ------------------------------------------------------------------
+// Controls keep their title attribute (it names them for assistive technology),
+// but the slow native tooltip is replaced by one that appears quickly, follows the
+// app's look and sets the shortcut apart. The title is lifted while it shows.
+
+const tipEl = $('#tooltip');
+let tipFor = null;
+let tipTimer;
+let tipWarmUntil = 0;
+function hideTooltip() {
+  clearTimeout(tipTimer);
+  if (!tipFor) return;
+  if (tipFor.dataset.tip != null) {
+    if (!tipFor.hasAttribute('title')) tipFor.title = tipFor.dataset.tip;
+    delete tipFor.dataset.tip;
+  }
+  if (!tipEl.hidden) tipWarmUntil = Date.now() + 400;
+  tipEl.hidden = true;
+  tipFor = null;
+}
+function showTooltip(el) {
+  if (tipFor !== el || !el.isConnected) return;
+  const text = el.dataset.tip;
+  if (!text) return;
+  // "Save (Ctrl+S)" becomes the name, then the shortcut as a key cap.
+  const m = text.match(/^(.*?)\s*\(([^()]{1,24})\)$/);
+  tipEl.replaceChildren(document.createTextNode(m ? m[1] : text));
+  if (m) tipEl.append(Object.assign(document.createElement('kbd'), { textContent: m[2] }));
+  tipEl.hidden = false;
+  const r = el.getBoundingClientRect();
+  const t = tipEl.getBoundingClientRect();
+  const below = r.bottom + 6 + t.height <= innerHeight - 4;
+  tipEl.style.left = `${clamp(r.left + r.width / 2 - t.width / 2, 6, innerWidth - t.width - 6)}px`;
+  tipEl.style.top = `${below ? r.bottom + 6 : r.top - t.height - 6}px`;
+}
+const TIP_SCOPE = '.toolbar, .sidebar-head, .side-tabs, .comments, .sel-popup, .welcome';
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType === 'touch') return;
+  const el = e.target.closest?.('[title], [data-tip]');
+  if (el === tipFor) return;
+  hideTooltip();
+  if (!el || !el.closest(TIP_SCOPE) || !$('#modal').hidden) return;
+  tipFor = el;
+  if (el.hasAttribute('title')) {
+    el.dataset.tip = el.title;
+    el.removeAttribute('title');
+  }
+  // Moving along a row of buttons shows each tip at once after the first.
+  tipTimer = setTimeout(() => showTooltip(el), Date.now() < tipWarmUntil ? 0 : 350);
+});
+document.addEventListener('pointerdown', hideTooltip, true);
+document.addEventListener('keydown', hideTooltip, true);
+document.documentElement.addEventListener('pointerleave', hideTooltip);
+window.addEventListener('blur', hideTooltip);
+
 
 function button(label, cls, onClick) {
   const b = Object.assign(document.createElement('button'), { textContent: label, className: cls });
@@ -278,6 +377,7 @@ function updateUI() {
   $('#welcome').classList.toggle('hidden', !!state.pdf);
   $('#page-count').textContent = `/ ${state.pages.length}`;
   if (!state.pdf) $('#page-num').value = '–';
+  updateToolHint();
   api.setDocState({
     dirty: state.dirty,
     title: state.fileName,
@@ -1336,6 +1436,48 @@ function toggleTextHighlight() {
   return true;
 }
 
+// What the active tool expects, shown at the foot of the document while it is in use:
+// most tools are icons, and what to do next isn't obvious from the cursor alone.
+const TOOL_HINTS = {
+  edittext: ['Edit text', 'Click a paragraph to edit it'],
+  note: ['Comment', 'Click where the note goes'],
+  text: ['Text box', 'Click the page and type'],
+  pen: ['Draw', 'Drag to draw'],
+  highlight: ['Highlight', 'Drag across text, or drag a box elsewhere'],
+  underline: ['Underline', 'Drag across text'],
+  strike: ['Strike through', 'Drag across text'],
+  rect: ['Rectangle', 'Drag to draw'],
+  ellipse: ['Ellipse', 'Drag to draw'],
+  line: ['Line', 'Drag to draw'],
+  arrow: ['Arrow', 'Drag from the tail to the point'],
+  whiteout: ['Whiteout', 'Drag to cover an area. It only hides content; use Redact to remove it'],
+  redact: ['Redact', 'Drag over what to remove, then choose Tools ▸ Apply Redactions'],
+  link: ['Link', 'Drag over the area that should be clickable'],
+  image: ['Image', 'Click where the image goes'],
+  signature: ['Signature', 'Click where the signature goes'],
+  stamp: ['Stamp', 'Click to place'],
+  field: ['Form field', 'Drag to place the field'],
+  crop: ['Crop', 'Drag over the area to keep'],
+  certsign: ['Certificate signature', 'Drag where the signature box goes'],
+};
+const toolHintEl = $('#tool-hint');
+function placeToolHint() {
+  if (toolHintEl.hidden) return;
+  const r = viewerEl.getBoundingClientRect();
+  const w = toolHintEl.offsetWidth;
+  toolHintEl.style.left = `${r.left + Math.max(8, (viewerEl.clientWidth - w) / 2)}px`;
+  toolHintEl.style.top = `${r.top + viewerEl.clientHeight - toolHintEl.offsetHeight - 14}px`;
+}
+function updateToolHint() {
+  const hint = state.pdf && TOOL_HINTS[state.tool];
+  toolHintEl.hidden = !hint;
+  if (!hint) return;
+  const name = Object.assign(document.createElement('b'), { textContent: hint[0] });
+  const esc = Object.assign(document.createElement('kbd'), { textContent: 'Esc' });
+  toolHintEl.replaceChildren(name, document.createTextNode(hint[1]), esc, document.createTextNode('to finish'));
+  placeToolHint();
+}
+
 function setTool(tool) {
   if (tool !== 'select' && !canEdit()) return;
   if (isEditable(document.activeElement)) document.activeElement.blur();
@@ -1344,7 +1486,11 @@ function setTool(tool) {
   if (tool !== 'image' && tool !== 'signature') state.pendingImage = null;
   if (tool !== 'stamp') state.pendingStamp = null;
   viewerEl.dataset.tool = tool;
-  for (const b of document.querySelectorAll('.tool')) b.classList.toggle('active', b.dataset.tool === tool);
+  for (const b of document.querySelectorAll('.tool')) {
+    b.classList.toggle('active', b.dataset.tool === tool);
+    b.setAttribute('aria-checked', String(b.dataset.tool === tool));
+  }
+  updateToolHint();
   if (tool !== 'select') {
     select(null);
     colorInput.value = state.colors[colorKey(tool)];
@@ -3729,6 +3875,7 @@ async function runFind(query) {
   if (!query.trim() || !state.pdf) {
     state.find = null;
     $('#find-status').textContent = '';
+    updateFindButtons();
     state.views.forEach((_, i) => drawHits(i));
     return;
   }
@@ -3764,9 +3911,17 @@ function findStep(dir) {
   showFindResult();
 }
 
+function updateFindButtons() {
+  const many = (state.find?.results.length || 0) > 1;
+  $('[data-action="find-prev"]').disabled = !many;
+  $('[data-action="find-next"]').disabled = !many;
+  $('#find-status').classList.toggle('none', !!state.find && !state.find.results.length);
+}
+
 function showFindResult() {
   const f = state.find;
   const status = $('#find-status');
+  updateFindButtons();
   if (!f.results.length) {
     status.textContent = 'No matches';
     return;
@@ -4135,6 +4290,8 @@ const actions = {
     findInput.focus();
     findInput.select();
   },
+  'find-next': () => findStep(1),
+  'find-prev': () => findStep(-1),
   'zoom-in': () => zoomStep(1),
   'zoom-out': () => zoomStep(-1),
   'zoom-actual': () => setZoom('1'),
@@ -4143,6 +4300,7 @@ const actions = {
   'toggle-sidebar': () => {
     $('#sidebar').classList.toggle('hidden');
     if (state.zoomMode) setZoom(state.zoomMode);
+    placeToolHint();
   },
   'rotate-cw': () => rotatePage(state.current, 1),
   'rotate-ccw': () => rotatePage(state.current, -1),
@@ -4174,6 +4332,23 @@ $('#page-menu-btn').addEventListener('click', (e) => {
   Object.assign(pageMenu.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` });
 });
 pageMenu.addEventListener('click', () => (pageMenu.hidden = true));
+// An open menu closes on Escape (before Escape changes the tool), and is kept on screen.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const open = [...document.querySelectorAll('.popover:not([hidden])')];
+  if (!open.length) return;
+  open.forEach((m) => (m.hidden = true));
+  e.stopPropagation();
+}, true);
+const keepOnScreen = new MutationObserver((records) => {
+  for (const { target: m } of records) {
+    if (m.hidden) continue;
+    const r = m.getBoundingClientRect();
+    if (r.bottom > innerHeight - 8) m.style.top = `${Math.max(8, innerHeight - 8 - r.height)}px`;
+    if (r.right > innerWidth - 8) m.style.left = `${Math.max(8, innerWidth - 8 - r.width)}px`;
+  }
+});
+for (const m of document.querySelectorAll('.popover')) keepOnScreen.observe(m, { attributes: true, attributeFilter: ['hidden', 'style'] });
 document.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('#page-menu, #page-menu-btn')) pageMenu.hidden = true;
 });
@@ -4218,6 +4393,15 @@ $('#page-num').addEventListener('change', (e) => {
   if (n >= 1 && n <= state.pages.length) scrollToPage(n - 1);
   e.target.value = String(state.current + 1);
   e.target.blur();
+});
+
+$('#page-num').addEventListener('focus', (e) => e.target.select());
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'F3' || !state.pdf || !$('#modal').hidden) return;
+  e.preventDefault();
+  if (state.find?.results.length) findStep(e.shiftKey ? -1 : 1);
+  else actions.find();
 });
 
 let findTimer;
@@ -4285,6 +4469,7 @@ window.addEventListener('resize', () => {
   resizeTimer = setTimeout(() => {
     if (state.pdf && state.zoomMode) setZoom(state.zoomMode);
     else scheduleRender();
+    placeToolHint();
   }, 100);
 });
 

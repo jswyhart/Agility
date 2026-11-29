@@ -41,8 +41,8 @@
         <svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg>
       </button>
     </div>
-    <div class="sep"></div>
-    <div class="group tools" role="radiogroup" aria-label="Tools">
+    <div class="break"></div>
+    <div class="group tools row2" role="radiogroup" aria-label="Tools">
       <button class="tool" data-tool="select" title="Select / move (V)">
         <svg viewBox="0 0 24 24"><path d="m4 3 7 17 2.5-7.5L21 10z"/></svg>
       </button>
@@ -98,8 +98,8 @@
         <svg viewBox="0 0 24 24"><path d="M3 17c3 0 4-10 7-10s-1 10 2 10 3-4 5-4 1 4 4 4M3 21h18"/></svg>
       </button>
     </div>
-    <div class="sep"></div>
-    <div class="group props">
+    <div class="sep row2"></div>
+    <div class="group props row2">
       <label class="swatch" title="Color">
         <input type="color" id="prop-color" value="#e5484d" />
       </label>
@@ -156,8 +156,14 @@
     </div>
     <div class="sep"></div>
     <div class="group find">
-      <input id="find" type="search" placeholder="Find in document" data-needs-doc />
-      <span id="find-status"></span>
+      <input id="find" type="search" placeholder="Find in document" data-needs-doc aria-label="Find in document" />
+      <span id="find-status" role="status"></span>
+      <button class="btn icon small" data-action="find-prev" disabled title="Previous match (Shift+Enter)">
+        <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+      </button>
+      <button class="btn icon small" data-action="find-next" disabled title="Next match (Enter)">
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
     </div>
   </header>
 
@@ -286,8 +292,10 @@
     <button data-fill="form-edit">Edit form fields</button>
     <button data-fill="tab-order">Tab order…</button>
   </div>
-  <div class="toast" id="toast" role="status"></div>
-  <div class="modal-backdrop" id="modal" hidden></div>
+  <div class="tool-hint" id="tool-hint" hidden></div>
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="modal-backdrop" id="modal" role="dialog" aria-modal="true" hidden></div>
   <input type="file" id="image-input" accept="image/*" hidden />
   <div id="print-root" aria-hidden="true"></div>
 </body>
