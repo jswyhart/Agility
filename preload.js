@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('api', {
   // Preferences
   prefs: () => ipcRenderer.invoke('prefs:get'),
   setPrefs: (next) => ipcRenderer.invoke('prefs:set', next),
+  prefDefaults: () => ipcRenderer.invoke('prefs:defaults'),
   onPrefsChanged: on('prefs:changed'),
 
   // Digital signatures

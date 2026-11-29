@@ -375,6 +375,8 @@ function updateUI() {
   $('[data-action="redo"]').disabled = !state.redo.length;
   $('[data-action="save"]').disabled = !canEdit();
   $('#welcome').classList.toggle('hidden', !!state.pdf);
+  document.body.classList.toggle('no-doc', !state.pdf);
+  updatePropsBar();
   $('#page-count').textContent = `/ ${state.pages.length}`;
   if (!state.pdf) $('#page-num').value = '–';
   updateToolHint();
@@ -558,6 +560,7 @@ async function setPdf(pdf) {
   if (state.pdf && state.pdf !== pdf) state.pdf.loadingTask.destroy();
   for (const v of state.views) v.task?.cancel();
   state.pdf = pdf;
+  document.body.classList.remove('no-doc'); // before the zoom is fitted to the viewer
   state.pages = await Promise.all(Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1)));
   state.textCache = new Map();
   buildPages();
@@ -799,14 +802,16 @@ function scrollToPage(i, top = null) {
 
 // ---- Zoom --------------------------------------------------------------------
 
+const FIT_WIDTH_MAX = 1.5;
 function setZoom(mode) {
   if (!state.pdf) return;
   const availW = viewerEl.clientWidth - 48;
   const availH = viewerEl.clientHeight - 40;
   let scale;
   if (mode === 'fit-width') {
+    // In a very wide window the full width would show only a few lines at a time.
     const maxW = Math.max(...state.pages.map((_, i) => baseViewport(i).width));
-    scale = availW / maxW;
+    scale = Math.min(availW / maxW, FIT_WIDTH_MAX);
   } else if (mode === 'fit-page') {
     const vp = baseViewport(state.current);
     scale = Math.min(availW / vp.width, availH / vp.height);
@@ -853,14 +858,32 @@ function buildThumbs() {
     const frame = div('frame');
     const canvas = document.createElement('canvas');
     const vp = baseViewport(i);
-    const s = Math.min(120 / vp.width, 160 / vp.height);
+    const size = state.thumbSize || 120;
+    const s = Math.min(size / vp.width, (size * 4) / 3 / vp.height);
     canvas.style.width = `${vp.width * s}px`;
     canvas.style.height = `${vp.height * s}px`;
     frame.append(canvas);
     const label = div('label');
     label.textContent = String(i + 1);
     el.append(frame, label);
-    el.addEventListener('click', () => scrollToPage(i));
+    el.addEventListener('click', (e) => clickThumb(e, i));
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const id = state.pageIds[i];
+      if (!(pageSel.size > 1 && pageSel.has(id))) clickThumb({}, i);
+      const list = pageSel.size > 1 ? targetPages() : [i];
+      const what = list.length > 1 ? `${list.length} pages` : 'page';
+      const locked = !canEdit();
+      showMenu(e.clientX, e.clientY, [
+        { label: 'Rotate clockwise', disabled: locked, run: () => rotatePages(list, 1) },
+        { label: 'Rotate counterclockwise', disabled: locked, run: () => rotatePages(list, -1) },
+        null,
+        { label: 'Insert blank page after', disabled: locked, run: () => insertBlankPage(i) },
+        { label: `Extract ${what}…`, run: () => extractPagesTo(list) },
+        null,
+        { label: `Delete ${what}`, danger: true, disabled: locked, run: () => confirmDeletePages(list) },
+      ]);
+    });
 
     el.draggable = canEdit();
     el.addEventListener('dragstart', (e) => {
@@ -896,7 +919,54 @@ function buildThumbs() {
     return { el, canvas, scale: s };
   });
   setCurrent(Math.min(state.current, state.pages.length - 1));
+  paintPageSelection();
   renderThumbs(gen);
+}
+
+// ---- Selecting several pages ---------------------------------------------------------
+// Ctrl-click adds or removes a page and Shift-click selects a range. Rotate, delete
+// and extract then apply to all of them. Pages are remembered by id, so the selection
+// survives the document being rebuilt.
+const pageSel = new Set();
+let pageSelAnchor = null;
+function paintPageSelection() {
+  for (const id of [...pageSel]) if (!state.pageIds.includes(id)) pageSel.delete(id);
+  state.thumbs.forEach((t, i) => t.el.classList.toggle('selected', pageSel.size > 1 && pageSel.has(state.pageIds[i])));
+  const count = $('#page-sel-count');
+  count.textContent = pageSel.size > 1 ? String(pageSel.size) : '';
+  count.title = pageSel.size > 1 ? `${pageSel.size} pages selected: rotate, delete and extract apply to all of them` : '';
+}
+function clickThumb(e, i) {
+  const id = state.pageIds[i];
+  const anchor = state.pageIds.indexOf(pageSelAnchor);
+  if (e.shiftKey && anchor >= 0) {
+    pageSel.clear();
+    for (let k = Math.min(anchor, i); k <= Math.max(anchor, i); k++) pageSel.add(state.pageIds[k]);
+  } else if (e.ctrlKey || e.metaKey) {
+    if (!pageSel.size) pageSel.add(state.pageIds[state.current]);
+    if (pageSel.has(id) && pageSel.size > 1) pageSel.delete(id);
+    else pageSel.add(id);
+    pageSelAnchor = id;
+  } else {
+    pageSel.clear();
+    pageSel.add(id);
+    pageSelAnchor = id;
+  }
+  paintPageSelection();
+  if (!(e.ctrlKey || e.metaKey)) scrollToPage(i);
+}
+// The pages a page command applies to: the selection when several are selected,
+// otherwise the page in view.
+function targetPages() {
+  const picked = state.pageIds.map((id, i) => (pageSel.has(id) ? i : -1)).filter((i) => i >= 0);
+  return picked.length > 1 ? picked : [state.current];
+}
+async function confirmDeletePages(list) {
+  const several = list.length > 1;
+  const message = several
+    ? `Pages ${list.map((i) => i + 1).join(', ')} will be removed from the document.`
+    : `Page ${list[0] + 1} will be removed from the document.`;
+  if (await confirmModal(several ? `Delete ${list.length} pages?` : 'Delete page?', message, 'Delete')) deletePages(list);
 }
 
 // Thumbnails render as they scroll into the sidebar and are dropped again when
@@ -1046,25 +1116,33 @@ function rotateAnnotation(a, W, H, dir) {
   }
 }
 
-function rotatePage(i, dir) {
-  if (!state.pages[i]) return;
-  const { width: W, height: H } = baseViewport(i);
+function rotatePages(list, dir) {
+  list = list.filter((i) => state.pages[i]);
+  if (!list.length) return;
+  const sizes = list.map((i) => baseViewport(i));
   return mutateDocument((doc) => {
-    const page = doc.getPage(i);
-    const angle = (((page.getRotation().angle + 90 * dir) % 360) + 360) % 360;
-    page.setRotation(degrees(angle));
-    for (const a of annotsOf(i)) rotateAnnotation(a, W, H, dir);
+    list.forEach((i, n) => {
+      const page = doc.getPage(i);
+      const angle = (((page.getRotation().angle + 90 * dir) % 360) + 360) % 360;
+      page.setRotation(degrees(angle));
+      for (const a of annotsOf(i)) rotateAnnotation(a, sizes[n].width, sizes[n].height, dir);
+    });
   });
 }
 
-function deletePage(i) {
-  if (state.pages.length <= 1) return toast("A document needs at least one page.", { error: true });
+function deletePages(list) {
+  if (list.length >= state.pages.length) {
+    return toast(list.length > 1 ? 'A document needs at least one page; leave one unselected.' : 'A document needs at least one page.', { error: true });
+  }
   return mutateDocument((doc) => {
-    doc.removePage(i);
-    const [id] = state.pageIds.splice(i, 1);
-    delete state.annotations[id];
+    for (const i of [...list].sort((a, b) => b - a)) {
+      doc.removePage(i);
+      const [id] = state.pageIds.splice(i, 1);
+      delete state.annotations[id];
+    }
   });
 }
+
 
 function insertBlankPage(i) {
   return mutateDocument((doc) => {
@@ -1108,18 +1186,19 @@ async function mergePdf() {
   }
 }
 
-async function extractPage(i) {
+async function extractPagesTo(list) {
   if (!state.pdf) return;
   await enqueue(async () => {
     const full = await PDFDocument.load(await buildOutput(), { updateMetadata: false });
     const out = await PDFDocument.create();
-    const [page] = await out.copyPages(full, [i]);
-    out.addPage(page);
+    for (const page of await out.copyPages(full, list)) out.addPage(page);
     const base = (state.fileName || 'Document').replace(/\.pdf$/i, '');
-    const res = await api.saveAs(await out.save(), `${base} - page ${i + 1}.pdf`);
+    const which = list.length > 1 ? `pages ${list.map((i) => i + 1).join(', ')}` : `page ${list[0] + 1}`;
+    const res = await api.saveAs(await out.save(), `${base} - ${which}.pdf`);
     if (res) toast(`Saved ${res.name}`);
   });
 }
+
 
 // ---- Annotations: model & rendering ----------------------------------------------
 
@@ -1308,7 +1387,7 @@ function select(sel) {
   state.selected = sel;
   markActiveComment();
   for (const el of document.querySelectorAll('.annot.selected')) el.classList.remove('selected');
-  if (!sel) return;
+  if (!sel) return updatePropsBar();
   state.views[sel.page]?.annots.querySelector(`[data-id="${sel.id}"]`)?.classList.add('selected');
   const a = findAnnot(sel.page, sel.id);
   if (a?.color) colorInput.value = a.color;
@@ -1325,6 +1404,30 @@ function select(sel) {
     fontInput.value = v;
   }
   if (a?.type === 'text') syncTextStyleControls(a);
+  updatePropsBar();
+}
+
+// Only the options that apply are shown: those of the selected annotation, or of
+// the tool about to be used.
+function updatePropsBar() {
+  const a = selectedAnnot();
+  const tool = state.tool;
+  let color = false;
+  let width = false;
+  let text = false;
+  if (a) {
+    color = !!a.color && a.type !== 'whiteout';
+    width = !!a.width;
+    text = a.type === 'text';
+  } else if (state.pdf) {
+    text = tool === 'text' || (tool === 'stamp' && state.pendingStamp?.type === 'text');
+    width = ['pen', 'rect', 'ellipse', 'line', 'arrow'].includes(tool);
+    color = text || width || ['highlight', 'underline', 'strike', 'stamp'].includes(tool);
+  }
+  $('.props .swatch').hidden = !color;
+  $('#prop-width').hidden = !width;
+  for (const id of ['#prop-family', '#prop-bold', '#prop-italic', '#prop-font']) $(id).hidden = !text;
+  $('.toolbar .sep.row2').hidden = !(color || width || text);
 }
 
 function syncTextStyleControls(style) {
@@ -1401,6 +1504,37 @@ function deleteSelected() {
   markDirty();
 }
 
+function duplicateSelected() {
+  const orig = selectedAnnot();
+  if (!orig || !canEdit()) return;
+  const page = state.selected.page;
+  const { width: W, height: H } = baseViewport(page);
+  const b = bounds(orig);
+  const a = { ...structuredClone(orig), id: uid() };
+  translate(a, orig, clamp(12, -b.x, W - b.x - b.w), clamp(12, -b.y, H - b.y - b.h));
+  if (a.replies) a.replies = a.replies.map((r) => ({ ...r, id: uid() }));
+  pushUndo();
+  annotsOf(page).push(a);
+  renderAnnotations(page);
+  select({ page, id: a.id });
+  markDirty();
+}
+
+// Move the selected annotation above or below the others on its page.
+function reorderSelected(toFront) {
+  const a = selectedAnnot();
+  if (!a || !canEdit()) return;
+  const { page } = state.selected;
+  const list = annotsOf(page);
+  pushUndo();
+  list.splice(list.indexOf(a), 1);
+  if (toFront) list.push(a);
+  else list.unshift(a);
+  renderAnnotations(page);
+  select({ page, id: a.id });
+  markDirty();
+}
+
 function updateSelectedProp(apply) {
   const a = selectedAnnot();
   if (!a || !canEdit()) return;
@@ -1446,9 +1580,9 @@ const TOOL_HINTS = {
   highlight: ['Highlight', 'Drag across text, or drag a box elsewhere'],
   underline: ['Underline', 'Drag across text'],
   strike: ['Strike through', 'Drag across text'],
-  rect: ['Rectangle', 'Drag to draw'],
-  ellipse: ['Ellipse', 'Drag to draw'],
-  line: ['Line', 'Drag to draw'],
+  rect: ['Rectangle', 'Drag to draw one'],
+  ellipse: ['Ellipse', 'Drag to draw one'],
+  line: ['Line', 'Drag to draw one'],
   arrow: ['Arrow', 'Drag from the tail to the point'],
   whiteout: ['Whiteout', 'Drag to cover an area. It only hides content; use Redact to remove it'],
   redact: ['Redact', 'Drag over what to remove, then choose Tools ▸ Apply Redactions'],
@@ -1474,23 +1608,32 @@ function updateToolHint() {
   if (!hint) return;
   const name = Object.assign(document.createElement('b'), { textContent: hint[0] });
   const esc = Object.assign(document.createElement('kbd'), { textContent: 'Esc' });
-  toolHintEl.replaceChildren(name, document.createTextNode(hint[1]), esc, document.createTextNode('to finish'));
+  const once = ONE_SHOT_TOOLS.includes(state.tool) && !state.toolLocked;
+  const what = once ? `${hint[1]}. Double-click the tool to draw several` : hint[1].replace(' to draw one', ' to draw');
+  toolHintEl.replaceChildren(name, document.createTextNode(what), esc, document.createTextNode(once ? 'to cancel' : 'to finish'));
   placeToolHint();
 }
 
-function setTool(tool) {
+// A shape is usually followed by adjusting it, so these tools hand back to Select
+// after one shape. Double-clicking the tool (or pressing its key twice) keeps it on.
+const ONE_SHOT_TOOLS = ['rect', 'ellipse', 'line', 'arrow'];
+
+function setTool(tool, { lock = false } = {}) {
   if (tool !== 'select' && !canEdit()) return;
   if (isEditable(document.activeElement)) document.activeElement.blur();
   if (tool === 'highlight' && toggleTextHighlight()) return;
   state.tool = tool;
+  state.toolLocked = lock && ONE_SHOT_TOOLS.includes(tool);
   if (tool !== 'image' && tool !== 'signature') state.pendingImage = null;
   if (tool !== 'stamp') state.pendingStamp = null;
   viewerEl.dataset.tool = tool;
   for (const b of document.querySelectorAll('.tool')) {
     b.classList.toggle('active', b.dataset.tool === tool);
+    b.classList.toggle('locked', state.toolLocked && b.dataset.tool === tool);
     b.setAttribute('aria-checked', String(b.dataset.tool === tool));
   }
   updateToolHint();
+  updatePropsBar();
   if (tool !== 'select') {
     select(null);
     colorInput.value = state.colors[colorKey(tool)];
@@ -1853,6 +1996,10 @@ function startDraw(e, i, tool) {
     annotsOf(i).push(a);
     renderAnnotations(i);
     markDirty();
+    if (ONE_SHOT_TOOLS.includes(tool) && !state.toolLocked) {
+      setTool('select');
+      select({ page: i, id: a.id });
+    }
   });
 }
 
@@ -3006,6 +3153,7 @@ function startFill(kind) {
     ? { type: 'text', text: new Date().toLocaleDateString() }
     : { type: 'mark', kind };
   colorInput.value = state.colors[colorKey('stamp')];
+  updatePropsBar();
   toast(kind === 'date' ? 'Click where the date goes' : 'Click to place; press Esc when done', { ms: 2500 });
 }
 
@@ -3746,6 +3894,8 @@ async function editProperties() {
 async function accessibilityCheck() {
   const doc = await PDFDocument.load(await buildOutput(), { updateMetadata: false });
   const results = await checkAccessibility(doc, state.pdf, { protection: state.protection });
+  // Fixes that need nothing from the user can all be applied in one go.
+  const automatic = canEdit() ? results.filter((r) => r.fix && !['properties', 'ocr', 'alt'].includes(r.fix)).map((r) => r.fix) : [];
   const fix = await modal((m, close) => {
     const failing = results.filter((r) => r.status !== 'pass').length;
     m.innerHTML = `<h2>Accessibility check</h2><p>${failing ? `${failing} item${failing > 1 ? 's' : ''} to look at.` : 'Everything checked passes.'}</p><div class="a11y-list"></div><div class="actions"></div>`;
@@ -3759,10 +3909,20 @@ async function accessibilityCheck() {
       if (r.fix && canEdit()) row.append(button('Fix', 'secondary small-btn', () => close(r.fix)));
       list.append(row);
     }
+    if (automatic.length > 1) {
+      m.querySelector('.actions').append(button(`Fix ${automatic.length} automatically`, 'secondary start', () => close('all')));
+    }
     m.querySelector('.actions').append(button('Close', 'primary', () => close(null)));
   });
   if (!fix) return;
-  if (fix === 'properties') await editProperties();
+  if (fix === 'all') {
+    for (const id of automatic) {
+      if (id === 'display-title') {
+        state.docProps = { ...(state.docProps || {}), displayTitle: true };
+        markDirty();
+      } else await mutateDocument((d) => applyFix(d, id));
+    }
+  } else if (fix === 'properties') await editProperties();
   else if (fix === 'display-title') {
     state.docProps = { ...(state.docProps || {}), displayTitle: true };
     markDirty();
@@ -4302,15 +4462,12 @@ const actions = {
     if (state.zoomMode) setZoom(state.zoomMode);
     placeToolHint();
   },
-  'rotate-cw': () => rotatePage(state.current, 1),
-  'rotate-ccw': () => rotatePage(state.current, -1),
+  'rotate-cw': () => rotatePages(targetPages(), 1),
+  'rotate-ccw': () => rotatePages(targetPages(), -1),
   'insert-blank': () => insertBlankPage(state.current),
-  'delete-page': async () => {
-    if (await confirmModal('Delete page?', `Page ${state.current + 1} will be removed from the document.`, 'Delete')) {
-      deletePage(state.current);
-    }
-  },
-  'extract-page': () => extractPage(state.current),
+  'delete-page': () => confirmDeletePages(targetPages()),
+  'extract-page': () => extractPagesTo(targetPages()),
+  shortcuts: () => showShortcuts(),
   ocr: () => runOcr(),
   'tool-edittext': () => setTool('edittext'),
   'tool-signature': () => setTool('signature'),
@@ -4332,6 +4489,101 @@ $('#page-menu-btn').addEventListener('click', (e) => {
   Object.assign(pageMenu.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` });
 });
 pageMenu.addEventListener('click', () => (pageMenu.hidden = true));
+
+const docMenu = $('#doc-menu');
+$('#doc-menu-btn').addEventListener('click', (e) => {
+  e.stopPropagation();
+  docMenu.hidden = !docMenu.hidden;
+  const r = e.currentTarget.getBoundingClientRect();
+  Object.assign(docMenu.style, { left: `${r.left}px`, top: `${r.bottom + 4}px` });
+});
+docMenu.addEventListener('click', () => (docMenu.hidden = true));
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#doc-menu, #doc-menu-btn')) docMenu.hidden = true;
+});
+
+// A menu at the pointer. Items are { label, run, disabled, danger }; null is a divider.
+const ctxMenu = $('#ctx-menu');
+function showMenu(x, y, items) {
+  ctxMenu.replaceChildren(...items.map((item) => {
+    if (!item) return document.createElement('hr');
+    const b = button(item.label, item.danger ? 'danger' : '', () => {
+      ctxMenu.hidden = true;
+      item.run();
+    });
+    b.disabled = !!item.disabled;
+    return b;
+  }));
+  ctxMenu.hidden = true;
+  Object.assign(ctxMenu.style, { left: `${x}px`, top: `${y}px` });
+  ctxMenu.hidden = false;
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#ctx-menu')) ctxMenu.hidden = true;
+});
+viewerEl.addEventListener('scroll', () => (ctxMenu.hidden = true), { passive: true });
+
+// Right-click an annotation for what can be done with it.
+pagesEl.addEventListener('contextmenu', (e) => {
+  if (!state.pdf || isEditable(e.target)) return;
+  const i = state.views.findIndex((v) => v.el.contains(e.target));
+  if (i < 0) return;
+  const el = e.target.closest('.annot[data-id]');
+  const a = (el && findAnnot(i, el.dataset.id)) || passiveAt(i, pagePoint(e, i));
+  if (!a) return;
+  e.preventDefault();
+  if (state.tool !== 'select') setTool('select');
+  select({ page: i, id: a.id });
+  const locked = !canEdit();
+  const copyable = a.type !== 'markup' && a.type !== 'ocrtext';
+  showMenu(e.clientX, e.clientY, [
+    ...(isCommentable(a) ? [{ label: a.type === 'note' ? 'Open comment' : 'Add or edit note', run: () => openComment(a.id) }, null] : []),
+    ...(copyable ? [
+      { label: 'Copy', run: () => document.execCommand('copy') },
+      { label: 'Cut', disabled: locked, run: () => document.execCommand('cut') },
+      { label: 'Duplicate', disabled: locked, run: duplicateSelected },
+      null,
+      { label: 'Bring to front', disabled: locked, run: () => reorderSelected(true) },
+      { label: 'Send to back', disabled: locked, run: () => reorderSelected(false) },
+      null,
+    ] : []),
+    { label: 'Delete', danger: true, disabled: locked, run: deleteSelected },
+  ]);
+});
+
+// ---- Keyboard shortcuts sheet -------------------------------------------------------------
+
+function showShortcuts() {
+  if (!$('#modal').hidden) return;
+  const mac = api.platform === 'darwin';
+  const mod = mac ? '⌘' : 'Ctrl+';
+  const tools = [...document.querySelectorAll('.tools [data-tool]')].map((b) => {
+    const m = (b.dataset.tip || b.title || '').match(/^(.*?)\s*\((\w)\)/);
+    return m && [m[1], m[2]];
+  }).filter(Boolean);
+  const groups = [
+    ['Tools', tools],
+    ['Document', [['Open', `${mod}O`], ['Save', `${mod}S`], ['Save as', mac ? '⇧⌘S' : 'Ctrl+Shift+S'], ['Print', `${mod}P`], ['Undo', `${mod}Z`],
+      ['Redo', mac ? '⇧⌘Z' : 'Ctrl+Y'], ['Find', `${mod}F`], ['Next / previous match', 'F3 / Shift+F3'], ['Settings', `${mod},`]]],
+    ['View', [['Zoom in / out', `${mod}= / ${mod}-`], ['Actual size', `${mod}0`], ['Fit width / fit page', `${mod}1 / ${mod}2`], ['Page thumbnails', `${mod}B`],
+      ['Comments panel', mac ? '⇧⌘C' : 'Ctrl+Shift+C'], ['Next / previous page', '→ / ←'], ['Zoom with the wheel', `${mac ? '⌘' : 'Ctrl'} + scroll`]]],
+    ['Editing', [['Back to the Select tool', 'Esc'], ['Keep a shape tool on', 'Its key twice'], ['Highlight / underline selected text', 'H / U'], ['Delete the selection', 'Delete'],
+      ['Nudge the selection', 'Arrow keys'], ['Nudge it further', 'Shift+Arrow keys'], ['Copy / paste an annotation', `${mod}C / ${mod}V`], ['Show this list', '? or F1']]],
+  ];
+  modal((m, close) => {
+    m.innerHTML = '<h2>Keyboard shortcuts</h2><div class="keys"></div><div class="actions"></div>';
+    const list = m.querySelector('.keys');
+    for (const [title, rows] of groups) {
+      list.append(Object.assign(document.createElement('h3'), { textContent: title }));
+      for (const [what, keys] of rows) {
+        const row = document.createElement('div');
+        row.append(Object.assign(document.createElement('span'), { textContent: what }), Object.assign(document.createElement('kbd'), { textContent: keys }));
+        list.append(row);
+      }
+    }
+    m.querySelector('.actions').append(button('Close', 'primary', () => close(null)));
+  });
+}
 // An open menu closes on Escape (before Escape changes the tool), and is kept on screen.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -4354,7 +4606,7 @@ document.addEventListener('pointerdown', (e) => {
 });
 
 api.onMenu((action) => {
-  if (!state.pdf && !['open', 'toggle-sidebar', 'from-images', 'from-office', 'preferences', 'batch'].includes(action)) return;
+  if (!state.pdf && !['open', 'toggle-sidebar', 'from-images', 'from-office', 'preferences', 'batch', 'shortcuts'].includes(action)) return;
   actions[action]?.();
 });
 api.onOpenPath((p) => enqueue(() => openPath(p)));
@@ -4382,6 +4634,10 @@ document.addEventListener('click', (e) => {
   // Toolbar buttons only: the viewer also carries data-tool (for cursor styling).
   const t = e.target.closest('button[data-tool]');
   if (t && !t.disabled) setTool(t.dataset.tool);
+});
+document.addEventListener('dblclick', (e) => {
+  const t = e.target.closest('button[data-tool]');
+  if (t && !t.disabled && ONE_SHOT_TOOLS.includes(t.dataset.tool)) setTool(t.dataset.tool, { lock: true });
 });
 
 zoomSelect.addEventListener('change', () => {
@@ -4504,8 +4760,11 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'PageUp' || (e.key === 'ArrowLeft' && !sel)) {
     e.preventDefault();
     scrollToPage(Math.max(state.current - 1, 0));
+  } else if (e.key === '?') {
+    showShortcuts();
   } else if (TOOL_KEYS[e.key.toLowerCase()]) {
-    setTool(TOOL_KEYS[e.key.toLowerCase()]);
+    const tool = TOOL_KEYS[e.key.toLowerCase()];
+    setTool(tool, { lock: state.tool === tool }); // the key a second time keeps a shape tool on
   }
 });
 
@@ -4588,6 +4847,18 @@ async function openPreferences() {
     m.querySelector('.size').value = p.fontSize;
     m.querySelector('.width').value = p.strokeWidth;
     m.querySelector('.recovery').checked = p.recovery;
+    const fill = (v) => {
+      m.querySelector('.author').value = v.authorName;
+      m.querySelector('.theme').value = v.theme;
+      m.querySelector('.zoom').value = v.defaultZoom;
+      m.querySelector('.font').value = v.textStyle.font;
+      m.querySelector('.size').value = v.fontSize;
+      m.querySelector('.width').value = v.strokeWidth;
+      m.querySelector('.recovery').checked = v.recovery;
+      m.querySelectorAll('[data-color]').forEach((c) => (c.value = v.colors[c.dataset.color]));
+    };
+    // Fills the form in; nothing changes until Save.
+    m.querySelector('.actions').append(button('Reset to defaults', 'secondary start', async () => fill(await api.prefDefaults())));
     m.querySelector('.actions').append(button('Cancel', 'secondary', () => close(null)), button('Save', 'primary', () => {
       const colors = {};
       m.querySelectorAll('[data-color]').forEach((c) => (colors[c.dataset.color] = c.value));
@@ -4609,6 +4880,44 @@ onFontLoaded(() => {
   baselineCache.clear();
   state.views.forEach((_, i) => renderAnnotations(i));
 });
+
+// ---- Sidebar width -----------------------------------------------------------------------
+// Drag the edge of the sidebar for larger or smaller thumbnails; double-click resets it.
+const SIDEBAR_DEFAULT = 214;
+function setSidebarWidth(width, rebuild = true) {
+  const w = clamp(Math.round(width), 170, 460);
+  $('#sidebar').style.setProperty('--sidebar', `${w}px`);
+  state.thumbSize = w - 94;
+  thumbsEl.style.setProperty('--thumb', `${state.thumbSize}px`);
+  try { localStorage.setItem('agility.sidebar', String(w)); } catch { /* storage unavailable */ }
+  if (!rebuild || !state.pdf) return;
+  buildThumbs();
+  if (state.zoomMode) setZoom(state.zoomMode);
+  else scheduleRender();
+  placeToolHint();
+}
+{
+  const handle = $('#side-resize');
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    handle.classList.add('dragging');
+    const left = $('#sidebar').getBoundingClientRect().left;
+    const move = (ev) => setSidebarWidth(ev.clientX - left, false);
+    const up = (ev) => {
+      handle.removeEventListener('pointermove', move);
+      handle.classList.remove('dragging');
+      setSidebarWidth(ev.clientX - left);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up, { once: true });
+  });
+  handle.addEventListener('dblclick', () => setSidebarWidth(SIDEBAR_DEFAULT));
+  let saved = NaN;
+  try { saved = Number(localStorage.getItem('agility.sidebar')); } catch { /* storage unavailable */ }
+  if (saved) setSidebarWidth(saved, false);
+}
 
 viewerEl.dataset.tool = 'select';
 $('[data-tool="select"]').classList.add('active');

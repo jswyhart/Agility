@@ -9,7 +9,8 @@ Electron, [pdf.js](https://mozilla.github.io/pdf.js/) (rendering and text),
 
 **Reading**
 - Tabs: each document opens in its own tab; drag a PDF onto the window, use File ▸ Open, or Open Recent (also on the welcome screen). Drag tabs to reorder them or out of the strip for a window of their own; right-click a tab to close the others, show the file in its folder or copy its path. A closed tab can be reopened, closing the last document leaves a start page, and the documents open when you quit come back at the next launch. When tabs don't fit they scroll, with a ▾ menu listing them all.
-- Continuous scroll, page thumbnails, zoom (fit width/page, presets, ⌘/Ctrl + scroll or pinch), find in document.
+- Continuous scroll, page thumbnails, zoom (fit width/page, presets, ⌘/Ctrl + scroll or pinch), find in document with previous/next buttons (F3 / ⇧F3). Fit width stops at 150% so a wide window doesn't blow the page up. Drag the sidebar's edge for larger thumbnails.
+- The toolbar shows only the options that apply to the tool or selection; hovering a button names it and its shortcut, and *Help ▸ Keyboard Shortcuts* (F1 or ?) lists them all.
 - Select and copy the document's text, including text recognized by OCR.
 
 **Editing text**
@@ -19,7 +20,8 @@ Electron, [pdf.js](https://mozilla.github.io/pdf.js/) (rendering and text),
 
 **Markup and comments**
 - Select text, then highlight, underline or strike it from the popup (or press H / U), or drag across text with the Highlight, Underline (U) and Strike (K) tools. Away from text, the highlighter draws a box.
-- Pen, rectangle, ellipse, line, arrow, whiteout, images, and checkmark/cross/dot stamps.
+- Pen, rectangle, ellipse, line, arrow, whiteout, images, and checkmark/cross/dot stamps. A shape tool draws one shape and hands back to Select with the shape selected; double-click the tool (or press its key twice) to keep it on.
+- Right-click an annotation to copy, cut, duplicate, reorder or delete it.
 - **Comments** (N): sticky notes with threaded replies. Any highlight or shape can carry a note. The comments panel (⇧⌘C) lists everything by page.
 - Markup is saved as **standard PDF annotations**, so Acrobat, Preview and others show it, and Agility reopens it as editable. *File ▸ Save Flattened Copy* bakes it into the page instead.
 
@@ -47,7 +49,8 @@ Electron, [pdf.js](https://mozilla.github.io/pdf.js/) (rendering and text),
 - *Tools ▸ Compare with Another PDF* treats the open document as the newer version. It lists every changed, added and removed passage with word-level highlights, tints those lines in the document, marks removals, and jumps to each change.
 
 **Pages and documents**
-- Rotate, delete, insert blank pages, reorder by dragging thumbnails, and combine PDFs.
+- Rotate, delete, insert blank pages, reorder by dragging thumbnails, and combine PDFs. Ctrl/⌘-click or Shift-click thumbnails to rotate, delete or extract several pages at once; right-click a thumbnail for the same commands.
+- The **Document** button holds the document-wide commands: properties, the accessibility check, file size, passwords, PDF/A and exports.
 - Extract pages, split into files, and crop.
 - Page numbers, header & footer (`{page}`, `{pages}`, `{date}`, `{file}`), and watermarks.
 - *Reduce File Size* re-saves large images at a lower resolution and drops unused data.
@@ -57,11 +60,11 @@ Electron, [pdf.js](https://mozilla.github.io/pdf.js/) (rendering and text),
 - Export pages as PNG or JPEG, export text, export to Word (.docx), and create a PDF from images or from Office files. Office conversion uses LibreOffice when installed; without it, Word .docx and Excel .xlsx/.csv still convert using built-in converters.
 
 **Settings** (⌘/Ctrl ,)
-- Your name for comments, light/dark/system appearance, the zoom documents open at, default colors per tool, default font, size and line width, and whether crash-recovery snapshots are kept. Settings apply to all tabs at once.
+- Your name for comments, light/dark/system appearance, the zoom documents open at, default colors per tool, default font, size and line width, and whether crash-recovery snapshots are kept, with a reset to the defaults. Settings apply to all tabs at once.
 
 **Accessibility and archiving**
 - *Document Properties*: title, author, subject, keywords and language, and showing the title in viewers.
-- *Check Accessibility*: title, language, tagging, real text on every page, figure alternate text (tagged files), form field and link descriptions, security settings and embedded fonts. One-click fixes where possible: properties, OCR, generated field and link descriptions, **tags for untagged documents** (headings by text size, paragraphs and images in reading order) and alternate text for figures.
+- *Check Accessibility*: title, language, tagging, real text on every page, figure alternate text (tagged files), form field and link descriptions, security settings and embedded fonts. One-click fixes where possible, or all the automatic ones at once: properties, OCR, generated field and link descriptions, **tags for untagged documents** (headings by text size, paragraphs and images in reading order) and alternate text for figures.
 - *Save as PDF/A*: a PDF/A-2b copy with XMP metadata, an sRGB output intent (a generated standard profile), embedded fonts for text Agility writes, no scripts, and printable annotations. It lists anything it can't fix, such as fonts the original never embedded. Not checked with a formal validator such as veraPDF.
 
 **Safety**

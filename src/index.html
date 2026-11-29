@@ -10,7 +10,7 @@
   <script src="../node_modules/@pdf-lib/fontkit/dist/fontkit.umd.min.js"></script>
   <script type="module" src="app.js"></script>
 </head>
-<body>
+<body class="no-doc">
   <header class="toolbar">
     <div class="group">
       <button class="btn" data-action="open" title="Open (⌘O)">
@@ -30,6 +30,10 @@
       </button>
       <button class="btn icon" data-action="print" data-needs-doc title="Print (⌘P)">
         <svg viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></svg>
+      </button>
+      <button class="btn" id="doc-menu-btn" data-needs-doc title="Properties, protection and export">
+        <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>
+        <span>Document</span>
       </button>
     </div>
     <div class="sep"></div>
@@ -157,13 +161,13 @@
     <div class="sep"></div>
     <div class="group find">
       <input id="find" type="search" placeholder="Find in document" data-needs-doc aria-label="Find in document" />
-      <span id="find-status" role="status"></span>
       <button class="btn icon small" data-action="find-prev" disabled title="Previous match (Shift+Enter)">
         <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
       </button>
       <button class="btn icon small" data-action="find-next" disabled title="Next match (Enter)">
         <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
       </button>
+      <span id="find-status" role="status"></span>
     </div>
   </header>
 
@@ -174,12 +178,12 @@
         <button class="side-tab" data-side="bookmarks" data-needs-doc>Bookmarks</button>
       </div>
       <div class="sidebar-head" data-pane="pages">
-        <span></span>
+        <span id="page-sel-count"></span>
         <div>
-          <button class="btn icon small" data-action="rotate-ccw" data-needs-edit title="Rotate counterclockwise">
+          <button class="btn icon small" data-action="rotate-ccw" data-needs-edit title="Rotate counterclockwise (selected pages)">
             <svg viewBox="0 0 24 24"><path d="M3 4v6h6"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L3 10"/></svg>
           </button>
-          <button class="btn icon small" data-action="rotate-cw" data-needs-edit title="Rotate clockwise">
+          <button class="btn icon small" data-action="rotate-cw" data-needs-edit title="Rotate clockwise (selected pages)">
             <svg viewBox="0 0 24 24"><path d="M21 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L21 10"/></svg>
           </button>
           <button class="btn icon small" data-action="insert-blank" data-needs-edit title="Insert blank page after current">
@@ -191,7 +195,7 @@
           <button class="btn icon small" id="page-menu-btn" data-needs-doc title="More page tools">
             <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>
           </button>
-          <button class="btn icon small danger" data-action="delete-page" data-needs-edit title="Delete current page">
+          <button class="btn icon small danger" data-action="delete-page" data-needs-edit title="Delete the current or selected pages">
             <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/></svg>
           </button>
         </div>
@@ -200,16 +204,17 @@
       <div class="sidebar-head" data-pane="bookmarks" hidden>
         <span></span>
         <div>
-          <button class="btn icon small" data-bm="add" data-needs-edit title="Add a bookmark for this page">+</button>
-          <button class="btn icon small" data-bm="outdent" data-needs-edit title="Move out a level">⇤</button>
-          <button class="btn icon small" data-bm="indent" data-needs-edit title="Move in a level">⇥</button>
-          <button class="btn icon small" data-bm="up" data-needs-edit title="Move up">↑</button>
-          <button class="btn icon small" data-bm="down" data-needs-edit title="Move down">↓</button>
-          <button class="btn icon small danger" data-bm="delete" data-needs-edit title="Delete bookmark">×</button>
+          <button class="btn icon small" data-bm="add" data-needs-edit title="Add a bookmark for this page"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button class="btn icon small" data-bm="outdent" data-needs-edit title="Move out a level"><svg viewBox="0 0 24 24"><path d="M20 12H9M13 8l-4 4 4 4M4 5v14"/></svg></button>
+          <button class="btn icon small" data-bm="indent" data-needs-edit title="Move in a level"><svg viewBox="0 0 24 24"><path d="M4 12h11M11 8l4 4-4 4M20 5v14"/></svg></button>
+          <button class="btn icon small" data-bm="up" data-needs-edit title="Move up"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+          <button class="btn icon small" data-bm="down" data-needs-edit title="Move down"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
+          <button class="btn icon small danger" data-bm="delete" data-needs-edit title="Delete bookmark"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/></svg></button>
         </div>
       </div>
       <div class="bookmarks" id="bookmarks" data-pane="bookmarks" hidden></div>
     </aside>
+    <div class="side-resize" id="side-resize"></div>
 
     <main class="viewer" id="viewer">
       <div class="welcome" id="welcome">
@@ -263,19 +268,22 @@
     <button data-action="page-numbers">Page numbers…</button>
     <button data-action="header-footer">Header &amp; footer…</button>
     <button data-action="watermark">Watermark…</button>
+  </div>
+  <div class="popover" id="doc-menu" hidden>
+    <button data-action="doc-properties">Document properties…</button>
+    <button data-action="accessibility">Check accessibility…</button>
     <hr />
     <button data-action="compress">Reduce file size…</button>
     <button data-action="save-password">Save with password…</button>
     <button data-action="remove-password">Remove password</button>
     <button data-action="save-flattened">Save flattened copy…</button>
     <button data-action="save-pdfa">Save as PDF/A…</button>
-    <button data-action="doc-properties">Document properties…</button>
-    <button data-action="accessibility">Check accessibility…</button>
     <hr />
     <button data-action="export-images">Export pages as images…</button>
     <button data-action="export-text">Export text…</button>
     <button data-action="export-word">Export to Word…</button>
   </div>
+  <div class="popover" id="ctx-menu" hidden></div>
   <div class="popover" id="fill-menu" hidden>
     <button data-fill="signature">Signature…</button>
     <button data-fill="certificate">Sign with certificate…</button>

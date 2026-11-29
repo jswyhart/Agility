@@ -57,6 +57,9 @@ const userFile = (name) => path.join(app.getPath('userData'), name);
 // "open" dialogs return the files listed in AGILITY_TEST_OPEN, and unsaved
 // changes are discarded on close.
 const TEST_DIR = process.env.AGILITY_TEST_DIR || null;
+// AGILITY_TEST_POSITION=x,y opens windows there (e.g. on another monitor) while testing.
+const TEST_POSITION = /^-?\d+,-?\d+$/.test(process.env.AGILITY_TEST_POSITION || '')
+  ? Object.fromEntries(process.env.AGILITY_TEST_POSITION.split(',').map((v, n) => [n ? 'y' : 'x', Number(v)])) : {};
 const testOpenFiles = () => (process.env.AGILITY_TEST_OPEN || '').split(path.delimiter).filter(Boolean);
 const dialogs = {
   async save(win, options) {
@@ -165,7 +168,7 @@ class DocWindow {
     this.win = new BaseWindow({
       width: 1440,
       height: 920,
-      ...(x != null ? { x, y } : {}),
+      ...(x != null ? { x, y } : TEST_POSITION),
       minWidth: 960,
       minHeight: 600,
       title: APP_NAME,
@@ -679,14 +682,18 @@ function buildMenu() {
         { label: 'Close Window', accelerator: 'Ctrl+Shift+W', click: () => focusedWindow()?.win.close() },
       ],
     },
-    ...(IS_MAC ? [] : [{
+    {
       label: 'Help',
       submenu: [
-        { label: 'Preferences…', accelerator: 'Ctrl+,', click: send('preferences') },
-        { label: 'Check for Updates…', click: () => checkForUpdatesNow(focusedWindow()?.win) },
-        { role: 'about' },
+        { label: 'Keyboard Shortcuts', accelerator: 'F1', click: send('shortcuts') },
+        ...(IS_MAC ? [] : [
+          { type: 'separator' },
+          { label: 'Preferences…', accelerator: 'Ctrl+,', click: send('preferences') },
+          { label: 'Check for Updates…', click: () => checkForUpdatesNow(focusedWindow()?.win) },
+          { role: 'about' },
+        ]),
       ],
-    }]),
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -889,6 +896,7 @@ async function loadPrefs() {
 }
 
 ipcMain.handle('prefs:get', () => prefs);
+ipcMain.handle('prefs:defaults', () => DEFAULT_PREFS);
 ipcMain.handle('prefs:set', async (_e, next) => {
   prefs = { ...prefs, ...next };
   nativeTheme.themeSource = prefs.theme;

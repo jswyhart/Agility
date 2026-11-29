@@ -96,7 +96,7 @@ select:focus, input:focus { border-color: var(--select); }
 /* ---- Workspace -------------------------------------------------------- */
 .workspace { flex: 1; display: flex; min-height: 0; }
 .sidebar {
-  width: 214px; flex: none;
+  width: var(--sidebar, 214px); flex: none;
   display: flex; flex-direction: column;
   background: var(--panel); border-right: 1px solid var(--border);
 }
@@ -107,16 +107,20 @@ select:focus, input:focus { border-color: var(--select); }
   color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
 }
 .sidebar-head > div { display: flex; }
+/* Side panels scroll with a slim bar in the panel's own colours. */
+.thumbs, .bookmarks, .comment-list, .popover { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .thumbs { flex: 1; overflow-y: auto; padding: 12px 0; }
 .thumb {
-  margin: 0 auto 14px; width: 140px; text-align: center; cursor: pointer;
+  margin: 0 auto 14px; width: calc(var(--thumb, 120px) + 20px); text-align: center; cursor: pointer;
 }
 .thumb .frame {
   display: flex; align-items: center; justify-content: center;
   padding: 4px; border-radius: 4px; border: 2px solid transparent;
 }
-.thumb canvas { display: block; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); max-width: 120px; }
+.thumb canvas { display: block; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); max-width: var(--thumb, 120px); }
 .thumb .label { font-size: 11px; color: var(--muted); margin-top: 4px; }
+/* Several pages picked with Ctrl- or Shift-click: page commands apply to all of them. */
+.thumb.selected .frame { background: var(--accent-soft); border-color: rgba(229, 72, 77, 0.45); }
 .thumb.current .frame { border-color: var(--accent); }
 .thumb.drop-before .frame { box-shadow: 0 -3px 0 var(--select); }
 .thumb.drop-after .frame { box-shadow: 0 3px 0 var(--select); }
@@ -485,3 +489,31 @@ select:focus, input:focus { border-color: var(--select); }
 }
 .tool-hint b { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---- Start page, tool options, menus --------------------------------------- */
+/* With nothing open there is nothing to act on: just Open, and the start page. */
+.no-doc .sidebar, .no-doc .side-resize, .no-doc .toolbar .row2, .no-doc .toolbar .break { display: none; }
+.no-doc .toolbar > :not(.group:first-child), .no-doc .toolbar > .group:first-child > :not([data-action="open"]) { display: none; }
+/* Options that don't apply to the tool or selection are hidden. */
+.toolbar [hidden] { display: none !important; }
+.toolbar .props { min-height: 30px; }
+.tool { position: relative; }
+/* A shape tool kept on by a double-click. */
+.tool.locked::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.popover button:disabled { opacity: 0.4; cursor: default; background: none; }
+.popover button.danger:hover:not(:disabled) { color: var(--accent); }
+.sidebar-head #page-sel-count:not(:empty) { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; letter-spacing: 0; }
+
+/* ---- Sidebar width --------------------------------------------------------------- */
+.side-resize { flex: none; width: 5px; margin: 0 -3px 0 -2px; cursor: col-resize; position: relative; z-index: 6; }
+.side-resize:hover, .side-resize.dragging { background: var(--select); opacity: 0.6; }
+.sidebar.hidden + .side-resize { display: none; }
+
+/* ---- Keyboard shortcuts ------------------------------------------------------------ */
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; width: 660px; max-width: 80vw; max-height: 62vh; overflow-y: auto; padding-right: 6px; }
+.keys h3 { grid-column: 1 / -1; margin: 12px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.keys h3:first-child { margin-top: 0; }
+.keys div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 12px; border-bottom: 1px solid var(--border); }
+.modal kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 4px; white-space: nowrap; background: var(--panel-2); border: 1px solid var(--border); }
+.modal .form input[type="number"] { flex: 0 0 auto; }
+.modal .actions .start { margin-right: auto; }

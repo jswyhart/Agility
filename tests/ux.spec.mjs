@@ -1,7 +1,7 @@
 // The small things around the document: tooltips, the find controls, menus,
 // dialogs and the hint for the active tool.
 import { test, expect } from '@playwright/test';
-import { launch, fixture, tool } from './helpers.mjs';
+import { launch, fixture, tool, drag, showPage, pageBox, annotations } from './helpers.mjs';
 
 let ctx;
 test.beforeEach(async () => {
@@ -73,4 +73,99 @@ test('fit width leaves no horizontal scrollbar', async () => {
     const v = document.querySelector('#viewer');
     return v.scrollWidth - v.clientWidth;
   })).toBe(0);
+});
+
+const shown = (page) => page.evaluate(() => Object.fromEntries(
+  [['color', '.props .swatch'], ['width', '#prop-width'], ['font', '#prop-font']].map(([k, s]) => [k, !document.querySelector(s).hidden])));
+
+test('only the options that apply to the tool or selection are shown', async () => {
+  const { page } = ctx;
+  expect(await shown(page)).toEqual({ color: false, width: false, font: false });
+  await tool(page, 'rect');
+  expect(await shown(page)).toEqual({ color: true, width: true, font: false });
+  await tool(page, 'text');
+  expect(await shown(page)).toEqual({ color: true, width: false, font: true });
+  await tool(page, 'highlight');
+  expect(await shown(page)).toEqual({ color: true, width: false, font: false });
+});
+
+test('a shape tool draws one shape and selects it; a double-click keeps the tool on', async () => {
+  const { page } = ctx;
+  await showPage(page);
+  const b = await pageBox(page);
+  const state = () => page.evaluate(() => ({ tool: window.agility.state.tool, selected: !!window.agility.state.selected }));
+  await tool(page, 'rect');
+  await drag(page, { x: b.x + 330, y: b.y + 560 }, { x: b.x + 480, y: b.y + 640 });
+  expect(await state()).toEqual({ tool: 'select', selected: true });
+  expect(await shown(page)).toEqual({ color: true, width: true, font: false }); // the new shape's options
+  await page.dblclick('button[data-tool="ellipse"]');
+  await expect(page.locator('button[data-tool="ellipse"]')).toHaveClass(/locked/);
+  await drag(page, { x: b.x + 100, y: b.y + 660 }, { x: b.x + 200, y: b.y + 720 });
+  await drag(page, { x: b.x + 240, y: b.y + 660 }, { x: b.x + 340, y: b.y + 720 });
+  expect((await state()).tool).toBe('ellipse');
+  expect((await annotations(page)).map((a) => a.type)).toEqual(['rect', 'ellipse', 'ellipse']);
+});
+
+test('right-clicking an annotation offers a menu; Duplicate and Delete work', async () => {
+  const { page } = ctx;
+  await showPage(page);
+  const b = await pageBox(page);
+  await tool(page, 'rect');
+  await drag(page, { x: b.x + 330, y: b.y + 560 }, { x: b.x + 480, y: b.y + 640 });
+  await page.mouse.click(b.x + 331, b.y + 600, { button: 'right' });
+  await expect(page.locator('#ctx-menu')).toBeVisible();
+  await page.locator('#ctx-menu button', { hasText: 'Duplicate' }).click();
+  await expect(page.locator('#ctx-menu')).toBeHidden();
+  expect(await annotations(page)).toHaveLength(2);
+  await page.mouse.click(b.x + 331, b.y + 600, { button: 'right' });
+  await page.locator('#ctx-menu button', { hasText: 'Delete' }).click();
+  expect(await annotations(page)).toHaveLength(1);
+});
+
+test('Ctrl-click selects several pages, and page commands apply to all of them', async () => {
+  const { page } = ctx;
+  const rotations = () => page.evaluate(() => window.agility.state.pages.map((p) => p.rotate));
+  const before = await rotations();
+  await page.click('.thumb >> nth=0');
+  await page.click('.thumb >> nth=1', { modifiers: ['Control'] });
+  await expect(page.locator('#page-sel-count')).toHaveText('2');
+  await expect(page.locator('.thumb.selected')).toHaveCount(2);
+  await page.click('[data-action="rotate-cw"]');
+  await expect.poll(rotations).toEqual([(before[0] + 90) % 360, (before[1] + 90) % 360, before[2]]);
+  await expect(page.locator('.thumb.selected')).toHaveCount(2); // still selected after the rebuild
+  // The thumbnail menu deletes both.
+  await page.click('.thumb >> nth=1', { button: 'right' });
+  await page.locator('#ctx-menu button', { hasText: 'Delete 2 pages' }).click();
+  await page.locator('.modal button', { hasText: 'Delete' }).click();
+  await expect.poll(() => page.evaluate(() => window.agility.state.pages.length)).toBe(1);
+});
+
+test('the Document menu holds the document commands, and ? lists the shortcuts', async () => {
+  const { page } = ctx;
+  await page.click('#doc-menu-btn');
+  await expect(page.locator('#doc-menu [data-action="export-word"]')).toBeVisible();
+  await expect(page.locator('#page-menu [data-action="export-word"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+?');
+  await expect(page.locator('.modal .keys')).toContainText('Rectangle');
+  await expect(page.locator('.modal .keys')).toContainText('Keep a shape tool on');
+});
+
+test('fit width stops at 150% in a wide window; dragging the sidebar edge resizes the thumbnails', async () => {
+  const { page } = ctx;
+  expect(await page.evaluate(() => window.agility.state.scale)).toBeLessThanOrEqual(1.5);
+  const width = () => page.evaluate(() => [document.querySelector('#sidebar').offsetWidth, document.querySelector('.thumb canvas').offsetWidth]);
+  const [w0, t0] = await width();
+  const r = await page.locator('#side-resize').boundingBox();
+  await drag(page, { x: r.x + 2, y: 400 }, { x: r.x + 102, y: 400 });
+  await expect.poll(async () => (await width())[0]).toBeGreaterThan(w0 + 80);
+  expect((await width())[1]).toBeGreaterThan(t0 + 60);
+});
+
+test('with nothing open, only Open and the start page show', async () => {
+  const empty = await launch();
+  await expect(empty.page.locator('.toolbar [data-action="open"]')).toBeVisible();
+  for (const hidden of ['.toolbar .tools', '#sidebar', '#find', '[data-action="save"]']) await expect(empty.page.locator(hidden)).toBeHidden();
+  await expect(empty.page.locator('#welcome')).toBeVisible();
+  await empty.close();
 });
