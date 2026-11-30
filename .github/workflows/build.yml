@@ -37,6 +37,9 @@ jobs:
 
   build:
     needs: test
+    # Tagged builds create the GitHub Release, which the default read-only token can't.
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -90,6 +93,8 @@ jobs:
 
   msix:
     needs: test
+    permissions:
+      contents: write
     runs-on: windows-latest
     env:
       WIN_CERT_PFX: ${{ secrets.WIN_CERT_PFX }}
@@ -136,6 +141,11 @@ jobs:
         run: |
           # Only packages signed with a real certificate go on a GitHub Release.
           $publish = if ($env:GITHUB_REF -like 'refs/tags/v*' -and $env:WIN_CERT_PFX) { 'always' } else { 'never' }
+          # The signtool bundled with electron-builder can't sign MSIX packages on current
+          # Windows ("A required function is not present"); use the Windows SDK's.
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kitsin\*d\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if ($signtool) { $env:SIGNTOOL_PATH = $signtool.FullName }
           npx electron-builder --win appx --x64 --arm64 --publish $publish
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Install and launch the x64 package

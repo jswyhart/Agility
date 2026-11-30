@@ -95,7 +95,10 @@
         }
       ],
       "signtoolOptions": {
-        "publisherName": "Agility"
+        "publisherName": "Agility",
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
       }
     },
     "nsis": {
